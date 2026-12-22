@@ -46,6 +46,7 @@
 - Claude's sandbox has no Node and Python 3.13 while venv/ is 3.14 — test via a scratch venv (`pip install -r requirements.txt`), JS syntax via tree-sitter, page logic via py_mini_racer, layout via Playwright headless Chromium.
 - Alpine: a string `:style` replaces the whole style attribute — it wipes x-show's display:none (the REC banner) and any static `style=` on the element (the cooldown timeline's name column/playhead). Always use object form `:style="{ left: x + '%' }"`.
 - Alpine calls a component's init() itself; adding x-init="init()" runs it twice (two sockets, doubled debug lines).
+- Recordings player auto-fit sizes the video from the timeline's height (`_timelineFitHeight`); the Deaths tab hides the timeline, so the last measured height is reused. Anything added under the player must be counted in `_playerChromeHeight` (it counts `playerSticky` and `lowerTabs`).
 - Bar charts with percentage heights need a definite-height box per bar (column `h-full`, bar in its own `flex-1 min-h-0` box, fixed-height labels); otherwise the bars collapse to 0.
 - npm audit (2026-10-21): remaining braces (via @tailwindcss/cli watcher) and sprintf-js (via electron-builder's @electron/get) are build-time only with no fixed release; `npm audit fix --force` downgrades and reintroduces tar issues — don't run it.
 
