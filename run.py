@@ -230,17 +230,14 @@ def start_manual_recording():
     return jsonify({'success': False, 'error': 'Failed to start recording'}), 500
 
 @app.route('/api/recording/stop', methods=['POST'])
-def stop_manual_recording():
-    """Stop an active manual recording session."""
+def stop_recording():
+    """Stop the active recording: manual session, M+ run or boss encounter."""
     s = get_state()
     if not s.combat_parser:
         return jsonify({'error': 'Recorder not initialized'}), 503
-    if not (s.state_manager and s.state_manager.manual_recording):
-        return jsonify({'error': 'No manual recording is active'}), 409
-    success = s.combat_parser.stop_manual_recording()
-    if success:
-        return jsonify({'success': True, 'message': 'Manual recording stopped'})
-    return jsonify({'success': False, 'error': 'Failed to stop recording'}), 500
+    if s.combat_parser.stop_active_recording():
+        return jsonify({'success': True, 'message': 'Recording stopped'})
+    return jsonify({'error': 'Nothing is being recorded'}), 409
 
 @app.route('/api/shutdown', methods=['POST'])
 def request_shutdown():

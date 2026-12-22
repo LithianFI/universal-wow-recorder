@@ -16,6 +16,7 @@
 - Boss name overrides removed (2026-10-23, unused). Old [BossNames] sections in config.ini are ignored.
 - Difficulty IDs live in one table, `constants.DIFFICULTIES` (checked against Difficulty.db2 on wago.tools); config toggles, sidecar letters and the page's DIFFICULTY_SHORT derive from it. Legacy fixed-size raids (3/4/5/6/9) are record_other; party 1/2/23 share the raid tier toggles.
 - config.ini.example is the template for new configs (copied on first run) and the settings reference; keep it in sync when adding a setting. An unparsable config.ini is moved to config.ini.bad and the app runs on defaults.
+- Abandoned keys log no CHALLENGE_MODE_END; they end on ZONE_CHANGE out of the instance, the MAX_DUNGEON_SECONDS watchdog, or the banner's Stop button (`/api/recording/stop` -> `stop_active_recording`, reason "manual_stop", saved as not timed). Log flushes are not an end signal: WoW flushes in bursts mid-fight.
 - Post-fight scan = `combat_parser/fight_scan.py`, one streaming pass; names are resolved at the end. The cooldown rescan binary-searches the log by timestamp, so it stays on the request thread.
 
 ## Conventions

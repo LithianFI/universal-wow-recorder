@@ -284,7 +284,8 @@
             class="text-parchment-400 text-xs" x-text="'attempt #' + liveAttemptNumber"></span>
         <span x-show="status.recorder?.manual_recording"
             class="text-xs px-1.5 py-0.5 rounded-sm bg-ink-600 text-parchment-400">manual</span>
-        <button x-show="status.recorder?.manual_recording" @click="stopManualRecording()"
+        <button @click="stopRecording()"
+            :title="status.recorder?.dungeon_active ? 'End this run (e.g. an abandoned key)' : 'Stop recording'"
             class="ml-auto quick-btn flex items-center gap-1.5 text-[11px]"
             style="color:#e07070; border-color: rgba(224,112,112,0.4);">
             <svg class="w-2.5 h-2.5" fill="currentColor" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="1"/></svg>
@@ -1495,7 +1496,7 @@
                     return this.postAction('/api/recording/start', 'Could not start recording');
                 },
 
-                stopManualRecording() {
+                stopRecording() {
                     return this.postAction('/api/recording/stop', 'Could not stop recording');
                 },
 

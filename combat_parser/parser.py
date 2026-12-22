@@ -248,10 +248,17 @@ class CombatParser:
         print(f"{LOG_PREFIXES['PARSER']} Manual recording started")
         return True
 
-    def stop_manual_recording(self) -> bool:
-        """Stop an active manual recording."""
+    def stop_active_recording(self) -> bool:
+        """User-requested stop of whatever is active: a manual session, a key
+        or a boss pull. An abandoned key logs no CHALLENGE_MODE_END, so this
+        is the way to end it short of leaving the instance or the watchdog."""
         with self._event_lock:
-            return self._stop_manual_recording()
+            if self.state.manual_recording:
+                return self._stop_manual_recording()
+            if not (self.state.dungeon_active or self.state.encounter_active):
+                return False
+            self._force_end_active("manual_stop")
+            return True
 
     def _stop_manual_recording(self) -> bool:
         if not self.state.manual_recording:
