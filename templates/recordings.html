@@ -135,11 +135,6 @@
         }
 
         /* ─── Stat chips ────────────────────────────────────────── */
-        .stat-chip {
-            font-size: 12px; color: #8a8270;
-            font-family: 'Fira Mono', monospace;
-        }
-
         /* ─── Live status pills ─────────────────────────────────── */
         .pill {
             display: inline-flex; align-items: center; gap: 6px;
@@ -165,27 +160,8 @@
     <header class="shrink-0 flex items-center gap-0 px-3 h-11 border-b seam" style="background:#0d0b08;">
         {{ macros.nav('Recordings') }}
 
-        <!-- Inline stat chips -->
-        <!-- Library chips are the first to go when the header gets narrow; Stats has them too -->
-        <div class="hidden xl:flex items-center gap-2 ml-auto flex-wrap" x-show="recordings.length > 0" x-cloak>
-            <span class="stat-chip" x-text="recordings.length + ' vods'"></span>
-            <span class="stat-chip" style="color: #8a8270;">·</span>
-            <span class="stat-chip" x-text="formatFileSize(totalBytes)"></span>
-            <span class="stat-chip" style="color: #8a8270;">·</span>
-            <span class="stat-chip"
-                :style="killRate >= 0.5 ? 'color:#78c352;' : ''"
-                x-text="(killRate * 100).toFixed(0) + '% kills'"></span>
-            <template x-if="topBoss">
-                <span class="stat-chip" style="color: #8a8270;">·</span>
-            </template>
-            <template x-if="topBoss">
-                <span class="stat-chip truncate max-w-[140px]"
-                    x-text="topBoss.name + ' ×' + topBoss.count"></span>
-            </template>
-        </div>
-
         <!-- Live status: cloud queue, connections, manual recording -->
-        <div class="flex items-center gap-2 shrink-0 ml-auto" :class="recordings.length > 0 ? 'xl:ml-3' : ''">
+        <div class="flex items-center gap-2 shrink-0 ml-auto">
             <div class="relative" x-show="cloudStatus.enabled" x-cloak @click.outside="showCloudPanel = false">
                 <button class="pill hover:text-parchment-700" @click="showCloudPanel = !showCloudPanel"
                     title="Cloud upload status">
@@ -245,7 +221,7 @@
                 <span class="w-1.5 h-1.5 rounded-full bg-red-500"></span>Offline
             </span>
             <span class="pill" x-show="connected && status.obs_connected" x-cloak>
-                <span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>OBS
+                <span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>OBS connected
             </span>
             <button class="pill hover:text-parchment-700" x-show="connected && status.obs_connected === false" x-cloak
                 @click="reconnectOBS()" :disabled="obsReconnecting" :class="obsReconnecting ? 'opacity-60' : ''"
@@ -256,7 +232,8 @@
             <span class="pill" x-show="connected && status.log_monitor?.is_monitoring" x-cloak
                 :title="status.log_monitor?.is_tailing ? 'Reading the combat log' : 'Waiting for a combat log'">
                 <span class="w-1.5 h-1.5 rounded-full"
-                    :class="status.log_monitor?.is_tailing ? 'bg-green-500' : 'bg-yellow-500'"></span>Log
+                    :class="status.log_monitor?.is_tailing ? 'bg-green-500' : 'bg-yellow-500'"></span>
+                <span x-text="status.log_monitor?.is_tailing ? 'Combat log' : 'Waiting for combat log'"></span>
             </span>
             <button x-show="connected && isRecorderIdle" x-cloak @click="startManualRecording()"
                 class="quick-btn flex items-center gap-1.5 text-[11px]"
@@ -269,7 +246,7 @@
         <button @click="fetchRecordings()"
             class="w-7 h-7 shrink-0 inline-flex items-center justify-center rounded-sm
                 border seam text-parchment-400 hover:text-gold-500 transition-colors ml-2"
-            title="Refresh">
+            aria-label="Refresh recordings" title="Refresh">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8">
                 <path stroke-linecap="round" stroke-linejoin="round"
                     d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
@@ -278,7 +255,7 @@
         <button @click="showShortcuts = true"
             class="w-7 h-7 shrink-0 inline-flex items-center justify-center rounded-sm
                 border seam text-parchment-400 hover:text-gold-500 transition-colors"
-            title="Keyboard shortcuts">
+            aria-label="Keyboard shortcuts" title="Keyboard shortcuts">
             <span class="text-[12px] font-mono leading-none">?</span>
         </button>
     </header>
@@ -288,8 +265,10 @@
     <!-- ══════════════════════════════════════════════════════ -->
     <div x-show="connected && status.recorder_running === false" x-cloak
         class="shrink-0 flex items-center gap-3 px-4 py-2 border-b border-red-700/50 bg-red-900/30 text-sm">
-        <span class="text-red-400 font-medium">Recorder not running</span>
-        <span class="text-red-300/70 text-xs">The recorder failed to initialise — check that your log directory exists and OBS is reachable. See the terminal for details.</span>
+        <span class="text-red-400 font-medium shrink-0">Recorder not running</span>
+        <span class="text-red-300/80 text-xs">It failed to start — check that the WoW log folder exists and OBS is reachable.</span>
+        <a href="/config" class="quick-btn ml-auto shrink-0" style="color:#f4a594; border-color:rgba(232,69,69,0.4);">Open Config</a>
+        <a href="/debug" class="quick-btn shrink-0">Debug log</a>
     </div>
     <div x-show="status.disk?.is_low" x-cloak
         class="shrink-0 flex items-center gap-3 px-4 py-2 border-b border-yellow-700/40 bg-yellow-900/20 text-sm">
@@ -323,7 +302,8 @@
                 x-text="getDifficultyName(status.recorder?.difficulty_id)"></span>
         </template>
         <span x-show="status.recorder?.boss_name && !status.recorder?.manual_recording"
-            class="text-parchment-400 text-xs" x-text="'attempt #' + liveAttemptNumber"></span>
+            class="text-parchment-500 text-[13px]"
+            x-text="'Pull #' + liveAttemptNumber + (liveBestPercent !== null ? ' · best so far ' + liveBestPercent + '%' : '')"></span>
         <span x-show="status.recorder?.manual_recording"
             class="text-xs px-1.5 py-0.5 rounded-sm bg-ink-600 text-parchment-400">manual</span>
         <button @click="stopRecording()"
@@ -351,19 +331,20 @@
         <input type="text" x-model="searchQuery" placeholder="Search encounter or player…"
             class="input-bare min-w-[170px] max-w-[220px]">
 
-        <div class="flex items-center gap-1 border-l pl-2" style="border-color:#1c1710;">
-            <button class="filter-pill" :class="{ active: diffFilter === 'all' }" @click="diffFilter = 'all'">All</button>
-            <button class="filter-pill" :class="{ active: diffFilter === 'M' }" @click="diffFilter = 'M'">M</button>
-            <button class="filter-pill" :class="{ active: diffFilter === 'H' }" @click="diffFilter = 'H'">H</button>
-            <button class="filter-pill" :class="{ active: diffFilter === 'N' }" @click="diffFilter = 'N'">N</button>
-            <button class="filter-pill" :class="{ active: diffFilter === 'LFR' }" @click="diffFilter = 'LFR'">LFR</button>
-            <button class="filter-pill" :class="{ active: diffFilter === 'M+' }" @click="diffFilter = 'M+'">M+</button>
+        <div class="flex items-center gap-1 border-l pl-2" style="border-color:#1c1710;" role="group" aria-label="Difficulty">
+            <template x-for="option in difficultyFilterOptions" :key="option.value">
+                <button class="filter-pill" :class="option.colorClass + (diffFilter === option.value ? ' active' : '')"
+                    :aria-pressed="diffFilter === option.value ? 'true' : 'false'"
+                    @click="diffFilter = option.value" x-text="option.label"></button>
+            </template>
         </div>
 
-        <div class="flex items-center gap-1 border-l pl-2" style="border-color:#1c1710;">
-            <button class="filter-pill" :class="{ active: resultFilter === 'all' }" @click="resultFilter = 'all'">All</button>
-            <button class="filter-pill" :class="{ active: resultFilter === 'KILL' }" @click="resultFilter = 'KILL'">Kills</button>
-            <button class="filter-pill" :class="{ active: resultFilter === 'WIPE' }" @click="resultFilter = 'WIPE'">Wipes</button>
+        <div class="flex items-center gap-1 border-l pl-2" style="border-color:#1c1710;" role="group" aria-label="Result">
+            <template x-for="option in [{ value: 'all', label: 'All' }, { value: 'KILL', label: 'Kills' }, { value: 'WIPE', label: 'Wipes' }]" :key="option.value">
+                <button class="filter-pill" :class="{ active: resultFilter === option.value }"
+                    :aria-pressed="resultFilter === option.value ? 'true' : 'false'"
+                    @click="resultFilter = option.value" x-text="option.label"></button>
+            </template>
         </div>
 
         <select x-model="sortBy" class="input-bare cursor-pointer text-[12px] py-1 border-l pl-2" style="border-color:#1c1710;">
@@ -391,9 +372,6 @@
                 style="color:#c05050; border-color: rgba(192,80,80,0.35);">Delete</button>
         </div>
 
-        <span class="ml-auto text-[12px] stat-chip"
-            x-show="filteredAndSorted.length !== recordings.length && recordings.length > 0 && selectedSet.size === 0" x-cloak
-            x-text="filteredAndSorted.length + ' of ' + recordings.length"></span>
     </div>
 
     <!-- ══════════════════════════════════════════════════════ -->
@@ -408,9 +386,7 @@
 
             <!-- List header -->
             <div class="shrink-0 flex items-center justify-between px-3 py-2 border-b seam">
-                <span class="label-cap">
-                    <span x-text="filteredAndSorted.length"></span> recordings
-                </span>
+                <span class="label-cap" x-text="listCountLabel"></span>
                 <button class="text-[11px] text-parchment-400 hover:text-gold-500 transition-colors tracking-widest uppercase"
                     @click="toggleSelectAll()"
                     x-text="allFilteredSelected ? 'Deselect all' : 'Select all'"></button>
@@ -1542,6 +1518,16 @@
                 },
 
                 // Saved pulls on the live boss and difficulty tonight, plus the one in progress.
+                // Lowest boss HP at a wipe on the live boss tonight, or null.
+                get liveBestPercent() {
+                    const r = this.status.recorder || {};
+                    const key = pullKey(Date.now(), r.boss_name, DIFFICULTY_SHORT[r.difficulty_id] || '');
+                    const percents = this.recordings
+                        .filter(rec => rec._pullKey === key)
+                        .map(rec => this.wipePercent(rec)).filter(p => p !== null);
+                    return percents.length ? Math.min(...percents) : null;
+                },
+
                 get liveAttemptNumber() {
                     const r = this.status.recorder || {};
                     const key = pullKey(Date.now(), r.boss_name, DIFFICULTY_SHORT[r.difficulty_id] || '');
@@ -2083,30 +2069,6 @@
                 get totalBytes() {
                     return this.recordings.reduce((sum, r) => sum + (r.size || 0), 0);
                 },
-                get killCount() {
-                    return this.recordings.filter(r => r._meta?.result === true).length;
-                },
-                get wipeCount() {
-                    return this.recordings.filter(r => r._meta && r._meta.result === false).length;
-                },
-                get killRate() {
-                    const total = this.killCount + this.wipeCount;
-                    return total > 0 ? this.killCount / total : 0;
-                },
-                get topBoss() {
-                    const counts = {};
-                    for (const r of this.recordings) {
-                        const name = r._parsed?.encounter;
-                        if (!name) continue;
-                        counts[name] = (counts[name] || 0) + 1;
-                    }
-                    let best = null;
-                    for (const [name, count] of Object.entries(counts)) {
-                        if (!best || count > best.count) best = { name, count };
-                    }
-                    return best;
-                },
-
                 // ── Computed: filtering & sorting ────────────────────
                 // Read by several bindings per render; sorting thousands of
                 // recordings on each read is wasted while the inputs are equal.
@@ -2130,7 +2092,9 @@
                         });
                     }
                     if (this.diffFilter !== 'all') {
-                        out = out.filter(r => r._parsed?.difficulty === this.diffFilter);
+                        // Keystone runs carry their level (+12), not "M+".
+                        out = out.filter(r => this.diffFilter === 'M+'
+                            ? isKeystoneRun(r) : r._parsed?.difficulty === this.diffFilter);
                     }
                     if (this.resultFilter !== 'all') {
                         out = out.filter(r => r._parsed?.result === this.resultFilter);
@@ -2176,6 +2140,14 @@
                     const label = rec._parsed?.encounter || 'Unknown encounter';
                     const difficulty = isKeystoneRun(rec) ? 'M+' : (rec._parsed?.difficulty || '');
                     return { key: label + '|' + difficulty, label, difficulty };
+                },
+
+                // "17 recordings · 23.6 GB", or "5 of 17 recordings" while filtered.
+                get listCountLabel() {
+                    const shown = this.filteredAndSorted.length, total = this.recordings.length;
+                    if (shown !== total) return shown + ' of ' + total + ' recordings';
+                    const bytes = this.recordings.reduce((sum, r) => sum + (r.size || 0), 0);
+                    return total + (total === 1 ? ' recording' : ' recordings') + ' · ' + this.formatFileSize(bytes);
                 },
 
                 // Several characters recorded: rows name the player.
@@ -2442,6 +2414,16 @@
                     return c ? 'c-' + c : 'text-parchment-700';
                 },
                 getDifficultyName(id) { return DIFFICULTY_NAMES[id] || ''; },
+
+                // Difficulty filter buttons; values match rec._parsed.difficulty.
+                difficultyFilterOptions: [
+                    { value: 'all', label: 'All', colorClass: '' },
+                    { value: 'M', label: 'Mythic', colorClass: 'diff-mythic' },
+                    { value: 'H', label: 'Heroic', colorClass: 'diff-heroic' },
+                    { value: 'N', label: 'Normal', colorClass: 'diff-normal' },
+                    { value: 'LFR', label: 'LFR', colorClass: 'diff-lfr' },
+                    { value: 'M+', label: 'M+', colorClass: 'diff-mplus' },
+                ],
 
                 // ── Pull header ──────────────────────────────────────
                 toggleMenu(name) {
