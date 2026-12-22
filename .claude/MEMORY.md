@@ -21,6 +21,8 @@
 - OBS health check: `OBSClient.get_health_info()` reads raw facts, pure rules in `obs_health.evaluate`; runs on every (re)connect via `run._on_obs_connected` and on GET /api/obs/health (Config → OBS). Only known software encoders warn; unknown ids stay silent. Disk check only when OBS host is local.
 - A Rust rewrite was evaluated and rejected (2026-12-22): the live parser costs ~0.5 µs/line (<1% of a core in a raid); recording cost is OBS encoding/capture.
 - Post-fight scan = `combat_parser/fight_scan.py`, one streaming pass; names are resolved at the end. The cooldown rescan binary-searches the log by timestamp, so it stays on the request thread.
+- Recordings page redesign = mockup Option B (2026-12-22): one-line pull rows, no right panel, deaths on the timeline rows. Mockups: claude.ai artifact 2rTuUDn5X9ZEF1a97STmVu.
+- Pull number = attempt on one boss + difficulty within one raid night (NIGHT_ROLLOVER_HOUR), by sidecar start; `numberPulls` sets rec._pull/_pullKey on fetch, and the live banner counts the same way. Keystone runs get no number. "Group by boss" splits by difficulty; all key levels of a dungeon share one group.
 
 ## Conventions
 <!-- Patterns established in this codebase. -->
