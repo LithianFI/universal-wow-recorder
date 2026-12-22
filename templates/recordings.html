@@ -69,6 +69,13 @@
             padding: 6px 8px; margin: 0 -8px; border-radius: 3px; font-size: 13px; text-align: left;
         }
         .death-row:hover { background: #17130d; }
+        .row-death {
+            position: absolute; left: 5px; top: 50%; transform: translateY(-50%);
+            display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+            padding: 0 4px; border-radius: 2px; font-size: 11px; font-weight: 600;
+            font-family: 'Fira Mono', monospace; color: #f4a594; background: rgba(10,8,6,0.85);
+        }
+        .row-death-left { left: auto; right: 5px; }
         .death-nav {
             display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px;
             border-radius: 3px; font-size: 13px; color: rgba(255,255,255,0.5);
@@ -83,6 +90,8 @@
             background: #141109; border: 1px solid #2a2318; border-radius: 4px;
             box-shadow: 0 8px 24px rgba(0,0,0,0.6);
         }
+        /* The tab strip sits below the video, so there is always room above. */
+        .menu-panel-up { top: auto; bottom: calc(100% + 6px); }
         .menu-item {
             display: block; width: 100%; text-align: left; padding: 7px 14px;
             font-size: 13px; color: #d4ccb6; text-decoration: none;
@@ -985,6 +994,37 @@
                         :aria-selected="lowerTab === 'deaths' ? 'true' : 'false'" @click="lowerTab = 'deaths'">
                         Deaths <span class="text-wipe" x-show="recordingMetadata?.deaths?.length" x-text="recordingMetadata?.deaths?.length"></span>
                     </button>
+
+                    <!-- Which cooldown kinds the timeline shows -->
+                    <div x-show="lowerTab === 'timeline' && cooldownCasts.length > 0" class="relative ml-auto"
+                        @click.outside="openMenu === 'cdfilter' && closeMenus()" @keydown.escape="closeMenus()">
+                        <button @click="toggleMenu('cdfilter')" class="quick-btn flex items-center gap-1.5 text-[12px] py-1"
+                            aria-haspopup="true" :aria-expanded="openMenu === 'cdfilter' ? 'true' : 'false'">
+                            <span x-text="'Showing: ' + cooldownFilterSummary"></span>
+                            <svg class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                        </button>
+                        <div x-show="openMenu === 'cdfilter'" x-cloak class="menu-panel menu-panel-up w-[26rem] p-3">
+                            <div class="flex gap-2 mb-2">
+                                <button class="quick-btn text-[11px] py-0.5" @click="setCooldownFilter(allCooldownCategories)">All</button>
+                                <button class="quick-btn text-[11px] py-0.5" @click="setCooldownFilter(['defensive', 'immunity', 'external', 'raid_cd'])">Defensives &amp; raid</button>
+                                <button class="quick-btn text-[11px] py-0.5" @click="setCooldownFilter([])">None</button>
+                            </div>
+                            <template x-for="group in cooldownCategoryGroups" :key="group.label">
+                                <fieldset class="mt-2">
+                                    <legend class="label-cap mb-1" x-text="group.label"></legend>
+                                    <div class="grid grid-cols-3 gap-x-3">
+                                        <template x-for="cat in group.categories" :key="cat.key">
+                                            <label class="flex items-center gap-2 py-0.5 text-[13px] text-parchment-700 cursor-pointer">
+                                                <input type="checkbox" class="accent-gold-500" :checked="cooldownFilter.includes(cat.key)"
+                                                    @change="toggleCooldownFilter(cat.key)">
+                                                <span x-text="cat.label"></span>
+                                            </label>
+                                        </template>
+                                    </div>
+                                </fieldset>
+                            </template>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="flex-1 overflow-y-auto custom-scrollbar">
@@ -1008,24 +1048,6 @@
                 <!-- ── Cooldown Timeline ── -->
                 <template x-if="(recordingMetadata?.cooldownCasts || []).length > 0">
                     <div class="border-t seam">
-
-                        <!-- Timeline header + category filters -->
-                        <div class="flex items-center gap-3 px-3 py-2 border-b seam flex-wrap"
-                            style="background:#0c0a07;">
-                            <div class="flex items-center gap-x-3 gap-y-1 flex-wrap">
-                                <template x-for="group in cooldownCategoryGroups" :key="group.label">
-                                    <div class="flex items-center gap-1 flex-wrap" :title="group.label">
-                                        <template x-for="cat in group.categories" :key="cat.key">
-                                            <button class="filter-pill"
-                                                :class="{ active: cooldownFilter.includes(cat.key) }"
-                                                @click="toggleCooldownFilter(cat.key)"
-                                                x-text="cat.label">
-                                            </button>
-                                        </template>
-                                    </div>
-                                </template>
-                            </div>
-                        </div>
 
                         <!-- Timeline viewport -->
                         <div style="background:#0a0806;">
@@ -1110,6 +1132,16 @@
                                                                 x-text="formatVideoTime(videoTimeOf(cast.offsetMs / 1000))"></span>
                                                         </div>
                                                     </div>
+                                                </div>
+                                            </template>
+                                            <!-- This player's deaths -->
+                                            <template x-for="d in (deathsByPlayer[row.casterName] || [])" :key="'death-' + d.seconds">
+                                                <div class="absolute top-0 bottom-0 pointer-events-none" style="z-index:5;" :style="{ left: d.pct + '%' }">
+                                                    <div class="absolute top-0 bottom-0 w-0.5" style="background:#e06a5f;"></div>
+                                                    <span class="row-death" :class="d.pct > 92 ? 'row-death-left' : ''">
+                                                        <svg class="w-3 h-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a8 8 0 0 0-8 8c0 2.8 1.4 4.7 3 5.8V19a1 1 0 0 0 1 1h1v2h2v-2h2v2h2v-2h1a1 1 0 0 0 1-1v-3.2c1.6-1.1 3-3 3-5.8a8 8 0 0 0-8-8Zm-3 11a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"></path></svg>
+                                                        <span x-text="formatVideoTime(d.seconds)"></span>
+                                                    </span>
                                                 </div>
                                             </template>
                                         </div>
@@ -1221,6 +1253,8 @@
 
         // Cooldown timeline filters, grouped like the columns of the class info
         // sheet that tracked_spells.py is built from. Order sets row priority.
+        // The filter button names this many kinds before switching to a count.
+        const COOLDOWN_FILTER_NAMED_MAX = 3;
         const COOLDOWN_CATEGORY_GROUPS = [
             { label: 'Offensive', categories: [
                 { key: 'offensive', label: 'Offensive' },
@@ -1960,6 +1994,32 @@
                     const dur = this.timelineDuration;
                     if (!dur) return 0;
                     return Math.min(99, Math.max(0.5, (this.videoTimeOf(cast.offsetMs / 1000) / dur) * 100));
+                },
+                get allCooldownCategories() {
+                    return COOLDOWN_CATEGORY_GROUPS.flatMap(g => g.categories.map(c => c.key));
+                },
+                setCooldownFilter(keys) {
+                    this.cooldownFilter = [...keys];
+                },
+                // "all", "none", up to three kinds by name, else a count.
+                get cooldownFilterSummary() {
+                    const all = this.allCooldownCategories;
+                    const on = all.filter(k => this.cooldownFilter.includes(k));
+                    if (on.length === all.length) return 'all';
+                    if (on.length === 0) return 'none';
+                    if (on.length > COOLDOWN_FILTER_NAMED_MAX) return on.length + ' of ' + all.length + ' kinds';
+                    return COOLDOWN_CATEGORY_GROUPS.flatMap(g => g.categories)
+                        .filter(c => on.includes(c.key)).map(c => c.label.toLowerCase()).join(', ');
+                },
+                // Timeline deaths keyed by the name cooldown rows use (realm dropped).
+                get deathsByPlayer() {
+                    const byName = {};
+                    this.deathNames.forEach((name, i) => {
+                        const player = (name || '').split('-')[0];
+                        if (!player) return;
+                        (byName[player] ||= []).push({ pct: this.deathMarkerPositions[i], seconds: this.deathTimesSeconds[i] });
+                    });
+                    return byName;
                 },
                 toggleCooldownFilter(cat) {
                     if (this.cooldownFilter.includes(cat))
