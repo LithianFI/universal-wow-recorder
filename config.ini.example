@@ -57,6 +57,9 @@ provider = warcraft_recorder
 auto_upload = true
 # Delete the local copy once uploaded (recordings marked Keep stay)
 delete_after_upload = false
+# Uploads never start during a recording. One already running when a pull
+# starts goes on at most this many Mbit/s until it ends (0 = no cap)
+upload_rate_limit_mbps = 0
 # Which content auto upload covers (the Upload button ignores these)
 upload_lfr = true
 upload_normal = true

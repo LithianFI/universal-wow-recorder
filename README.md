@@ -211,6 +211,8 @@ Recordings can optionally be uploaded to the cloud. Two providers are supported 
 - **Warcraft Recorder Cloud** — also enables **POV sync**, which automatically checks for and downloads guildmates' recordings of the same pull, so you can compare POVs without manually sharing files.
 - **Google Drive**
 
+Uploads never start while a recording is running, so your upload bandwidth stays free during pulls and keys; queued recordings go up once it ends. An upload already running when a pull starts carries on, capped to **Upload speed while recording** (Config → Cloud upload; 0 = no cap).
+
 Proton Drive is a planned provider (Proton has recently improved their Linux tooling) but isn't supported yet.
 
 If using Warcraft Recorder Cloud, enable **Track player deaths** in the Recording settings. Recordings always use Warcraft Recorder naming and get a metadata JSON. Also set OBS to record in **MPEG-4 (.mp4)** — other containers have been unreliable playing back on the Warcraft Recorder website in testing.
@@ -219,7 +221,7 @@ If using Warcraft Recorder Cloud, enable **Track player deaths** in the Recordin
 
 ## OBS encoder settings
 
-Frame time hitches while recording usually mean OBS is using a software encoder (x264). Pick a hardware encoder instead. In OBS: **Settings → Output → Output Mode: Advanced → Recording → Encoder**.
+Frame time hitches while recording usually mean OBS is using a software encoder (x264). **Config → OBS → Check OBS settings** reports this, along with Lossless quality, recording above 1440p or 60 fps, screen capture instead of game capture, and recordings on the same drive as WoW (it also runs whenever the recorder connects to OBS, with the results in the log). Pick a hardware encoder instead. In OBS: **Settings → Output → Output Mode: Advanced → Recording → Encoder**.
 
 Codecs in order of efficiency: **AV1 > HEVC > H.264**. Pick the most efficient one your GPU has hardware support for:
 

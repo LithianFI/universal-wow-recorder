@@ -77,6 +77,7 @@ class ConfigManager:
             'provider': 'warcraft_recorder',
             'auto_upload': 'true',
             'delete_after_upload': 'false',
+            'upload_rate_limit_mbps': '0',
             'upload_lfr':    'true',
             'upload_normal': 'true',
             'upload_heroic': 'true',
@@ -134,6 +135,7 @@ class ConfigManager:
             'provider':            str,
             'auto_upload':         lambda v: str(v).lower(),
             'delete_after_upload': lambda v: str(v).lower(),
+            'upload_rate_limit_mbps': _int_setting(0, 10000),
             'upload_lfr':          lambda v: str(v).lower(),
             'upload_normal':       lambda v: str(v).lower(),
             'upload_heroic':       lambda v: str(v).lower(),
@@ -415,6 +417,11 @@ class ConfigManager:
     @property
     def CLOUD_DELETE_AFTER_UPLOAD(self) -> bool:
         return self.config.getboolean('CloudUpload', 'delete_after_upload', fallback=False)
+
+    @property
+    def UPLOAD_RATE_LIMIT_MBPS(self) -> int:
+        """Upload cap in Mbit/s while a recording is active; 0 = no cap."""
+        return self._get_int('CloudUpload', 'upload_rate_limit_mbps', 0, minimum=0)
 
     def is_upload_kind_enabled(self, kind: str) -> bool:
         """Whether auto upload covers a kind from UPLOAD_CONTENT_KINDS."""

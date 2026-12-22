@@ -8,7 +8,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 import obsws_python as obs
 from obsws_python.error import OBSSDKRequestError
@@ -18,6 +18,18 @@ from constants import (
     DEFAULT_OBS_PORT,
     DEFAULT_OBS_TIMEOUT,
     LOG_PREFIXES,
+)
+
+
+# Profile parameters that decide the recording encoder (see obs_health).
+_HEALTH_PROFILE_PARAMETERS = (
+    ('Output', 'Mode'),
+    ('SimpleOutput', 'RecQuality'),
+    ('SimpleOutput', 'RecEncoder'),
+    ('SimpleOutput', 'StreamEncoder'),
+    ('AdvOut', 'RecType'),
+    ('AdvOut', 'RecEncoder'),
+    ('AdvOut', 'Encoder'),
 )
 
 
@@ -249,15 +261,7 @@ class OBSClient:
             if hasattr(response, 'record_directory'):
                 settings['record_directory'] = response.record_directory
                 self._cached_record_directory = response.record_directory
-            
-            # Get output settings if available
-            try:
-                output_response = self.client.get_output_settings()
-                if hasattr(output_response, 'output_settings'):
-                    settings.update(output_response.output_settings)
-            except Exception:
-                pass  # Output settings might not be available
-            
+
             return settings
             
         except Exception as e:
@@ -267,9 +271,64 @@ class OBSClient:
                 return {'record_directory': self._cached_record_directory}
             return None
     
+    @_locked
+    def get_health_info(self) -> Optional[dict]:
+        """Read what obs_health needs: output profile parameters, video
+        settings and the capture inputs of the program scene.
+
+        Returns None when OBS is unreachable or a request fails.
+        """
+        if not self._ensure_connection():
+            return None
+        try:
+            video = self.client.get_video_settings()
+            scene = self.client.get_current_program_scene().current_program_scene_name
+            return {
+                'profile': {f'{category}.{name}': self._profile_parameter(category, name)
+                            for category, name in _HEALTH_PROFILE_PARAMETERS},
+                'output_width': video.output_width,
+                'output_height': video.output_height,
+                'fps': video.fps_numerator / video.fps_denominator if video.fps_denominator else 0,
+                'capture_inputs': self._scene_inputs(scene, is_group=False, visited=set()),
+            }
+        except Exception as e:
+            print(f"{LOG_PREFIXES['OBS']} ⚠️ Failed to read OBS settings: {e}")
+            self._note_request_failure(e)
+            return None
+
     # ---------------------------------------------------------------------
     # Helper Methods
     # ---------------------------------------------------------------------
+
+    def _profile_parameter(self, category: str, name: str) -> str:
+        """A profile parameter, or its default when the profile doesn't set it."""
+        try:
+            response = self.client.get_profile_parameter(category, name)
+        except OBSSDKRequestError:
+            return ''  # not a parameter this OBS version knows
+        return response.parameter_value or response.default_parameter_value or ''
+
+    def _scene_inputs(self, name: str, is_group: bool, visited: set) -> List[dict]:
+        """Enabled inputs of a scene, including nested scenes and groups.
+
+        *visited* stops a scene nested in itself (or twice) being read again.
+        """
+        if name in visited:
+            return []
+        visited.add(name)
+        fetch = self.client.get_group_scene_item_list if is_group else self.client.get_scene_item_list
+        inputs = []
+        for item in fetch(name).scene_items:
+            if not item.get('sceneItemEnabled', True):
+                continue
+            source = item.get('sourceName', '')
+            if item.get('isGroup'):
+                inputs += self._scene_inputs(source, is_group=True, visited=visited)
+            elif item.get('sourceType') == 'OBS_SOURCE_TYPE_SCENE':
+                inputs += self._scene_inputs(source, is_group=False, visited=visited)
+            elif item.get('inputKind'):
+                inputs.append({'name': source, 'kind': item['inputKind']})
+        return inputs
 
     def _note_request_failure(self, error: Exception):
         """Drop the connection unless OBS itself rejected the request.

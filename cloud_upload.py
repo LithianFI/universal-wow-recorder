@@ -28,24 +28,89 @@ MAX_BACKOFF_SECONDS = 30
 # One PUT carries up to a whole multipart part (100 MB) on a home uplink.
 PUT_TIMEOUT_SECONDS = 600
 
+# How often a queue held back by a recording checks whether it has ended.
+RECORDING_WAIT_POLL_SECONDS = 2.0
+# Unused allowance the throttle carries over, so a capped upload can't burst
+# at full speed after a pause.
+THROTTLE_MAX_BURST_SECONDS = 1.0
+# How often the throttle re-reads the cap and the recording state; requests
+# reads in blocks of a few KB, far more often than either changes.
+THROTTLE_REFRESH_SECONDS = 0.5
+BYTES_PER_MEGABIT = 1_000_000 / 8
+
+
+class UploadThrottle:
+    """Paces upload reads to the configured cap while a recording is active.
+
+    Both callables are re-read every THROTTLE_REFRESH_SECONDS, so a cap
+    changed in the settings, or a recording starting mid-upload, takes effect
+    within that time.
+    """
+
+    def __init__(self, is_recording_fn: Callable[[], bool],
+                 limit_mbps_fn: Callable[[], int],
+                 clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep):
+        self._is_recording = is_recording_fn
+        self._limit_mbps = limit_mbps_fn
+        self._clock = clock
+        self._sleep = sleep
+        self._rate = 0.0          # bytes/s of the current window; 0 = uncapped
+        self._window_start = 0.0
+        self._window_bytes = 0
+        self._allowed_rate = 0.0
+        self._allowed_rate_read_at: Optional[float] = None
+
+    def _current_rate(self, now: float) -> float:
+        """Allowed bytes/s right now, or 0 for no cap."""
+        read_at = self._allowed_rate_read_at
+        if read_at is None or now - read_at >= THROTTLE_REFRESH_SECONDS:
+            limit = self._limit_mbps()
+            capped = limit > 0 and self._is_recording()
+            self._allowed_rate = limit * BYTES_PER_MEGABIT if capped else 0.0
+            self._allowed_rate_read_at = now
+        return self._allowed_rate
+
+    def consume(self, n_bytes: int):
+        """Account for *n_bytes* about to be sent, sleeping to stay under the cap."""
+        now = self._clock()
+        rate = self._current_rate(now)
+        if not rate:
+            self._rate = 0.0
+            return
+        behind = (now - self._window_start) - self._window_bytes / rate if self._rate else 0.0
+        if rate != self._rate or behind > THROTTLE_MAX_BURST_SECONDS:
+            self._rate, self._window_start, self._window_bytes = rate, now, 0
+        self._window_bytes += n_bytes
+        ahead = self._window_bytes / rate - (now - self._window_start)
+        if ahead > 0:
+            self._sleep(ahead)
+
 
 class _FilePart:
     """Read-only view of *length* bytes of an open file from *offset*.
 
     Lets requests stream a multipart chunk from disk instead of holding it in
     memory (100 MB per part, kept alive across its retries). requests reads
-    it until empty, so each retry needs a fresh one (_put_with_retries).
+    it until empty, so each retry needs a fresh one (rewound()). requests
+    reads it in small blocks, which is what lets *throttle* pace the upload.
     """
 
-    def __init__(self, f, offset: int, length: int):
+    def __init__(self, f, offset: int, length: int,
+                 throttle: Optional[UploadThrottle] = None):
         self.file = f
         self.offset = offset
         self._length = length
+        self._throttle = throttle
         self._read = 0
         f.seek(offset)
 
     def __len__(self) -> int:
         return self._length
+
+    def rewound(self) -> '_FilePart':
+        """A fresh view of the same bytes, for a retry."""
+        return _FilePart(self.file, self.offset, self._length, self._throttle)
 
     def read(self, size: int = -1) -> bytes:
         remaining = self._length - self._read
@@ -55,6 +120,8 @@ class _FilePart:
             size = remaining
         data = self.file.read(size)
         self._read += len(data)
+        if self._throttle:
+            self._throttle.consume(len(data))
         return data
 
 
@@ -87,7 +154,7 @@ def _put_with_retries(url: str, body: '_FilePart', content_type: str, label: str
     for attempt in range(1, HTTP_STEP_ATTEMPTS + 1):
         if attempt > 1:
             _backoff(attempt - 1)
-            body = _FilePart(body.file, body.offset, len(body))  # rewind
+            body = body.rewound()
         try:
             resp = requests.put(
                 url, data=body, timeout=PUT_TIMEOUT_SECONDS,
@@ -181,7 +248,8 @@ class CloudUploadProvider(ABC):
 
     @abstractmethod
     async def upload_video(self, file_path: Path, metadata: VideoMetadata,
-                           progress_callback=None) -> bool:
+                           progress_callback=None,
+                           throttle: Optional[UploadThrottle] = None) -> bool:
         pass
 
     @abstractmethod
@@ -329,7 +397,8 @@ class WarcraftRecorderCloud(CloudUploadProvider):
     # ------------------------------------------------------------------
 
     async def upload_video(self, file_path: Path, metadata: VideoMetadata,
-                           progress_callback=None) -> bool:
+                           progress_callback=None,
+                           throttle: Optional[UploadThrottle] = None) -> bool:
         if not self.is_authenticated():
             print("[WCR Cloud] Not authenticated")
             return False
@@ -356,10 +425,10 @@ class WarcraftRecorderCloud(CloudUploadProvider):
                 success = True
             elif file_size >= self.MULTIPART_THRESHOLD:
                 success = await self._multipart_upload(
-                    file_path, metadata, progress, progress_callback)
+                    file_path, metadata, progress, progress_callback, throttle)
             else:
                 success = await self._single_upload(
-                    file_path, metadata, progress, progress_callback)
+                    file_path, metadata, progress, progress_callback, throttle)
 
             if success:
                 self._stored_files[metadata.video_key] = file_size
@@ -395,7 +464,8 @@ class WarcraftRecorderCloud(CloudUploadProvider):
     # ------------------------------------------------------------------
 
     async def _single_upload(self, file_path: Path, metadata: VideoMetadata,
-                              progress: UploadProgress, progress_callback) -> bool:
+                              progress: UploadProgress, progress_callback,
+                              throttle: Optional[UploadThrottle]) -> bool:
         """
         Step 1: POST /guild/{g}/upload  {key, bytes}  → {signed: url}
         Step 2: PUT signed_url  <file bytes>
@@ -424,7 +494,7 @@ class WarcraftRecorderCloud(CloudUploadProvider):
 
             # Step 2 – PUT file to signed URL
             with open(file_path, 'rb') as f:
-                if not _put_with_retries(signed_url, _FilePart(f, 0, file_size),
+                if not _put_with_retries(signed_url, _FilePart(f, 0, file_size, throttle),
                                          video_mime_type(key), label=key):
                     return False
 
@@ -443,7 +513,8 @@ class WarcraftRecorderCloud(CloudUploadProvider):
     # ------------------------------------------------------------------
 
     async def _multipart_upload(self, file_path: Path, metadata: VideoMetadata,
-                                 progress: UploadProgress, progress_callback) -> bool:
+                                 progress: UploadProgress, progress_callback,
+                                 throttle: Optional[UploadThrottle]) -> bool:
         """
         Step 1: POST /guild/{g}/create-multipart-upload  {key, total, part}  → {urls:[...]}
         Step 2: PUT each url with its chunk, collect etags
@@ -489,7 +560,7 @@ class WarcraftRecorderCloud(CloudUploadProvider):
                         break
 
                     # Retried per part: a failure re-sends only this part.
-                    put_resp = _put_with_retries(url, _FilePart(f, offset, chunk_size), content_type,
+                    put_resp = _put_with_retries(url, _FilePart(f, offset, chunk_size, throttle), content_type,
                                                  label=f"{key} part {part_num}")
                     if put_resp is None:
                         return False
@@ -701,6 +772,11 @@ class CloudUploadQueue:
     Upload queue with a single worker thread. Pending (including the one in
     progress) and failed items are saved to *state_file*, so uploads survive
     a restart and failed ones can be retried.
+
+    No upload starts while *is_recording_fn* says a recording is active: the
+    upload link and the disk are left to the game. One already running when a
+    recording starts carries on, paced by *throttle*; pausing it instead could
+    outlive the signed part URLs of a long M+ run.
     """
 
     MAX_ATTEMPTS = 3
@@ -709,11 +785,16 @@ class CloudUploadQueue:
 
     def __init__(self, provider: CloudUploadProvider, provider_name: str = '',
                  state_file: Optional[Path] = None,
-                 on_uploaded: Optional[Callable[[Path], None]] = None):
+                 on_uploaded: Optional[Callable[[Path], None]] = None,
+                 is_recording_fn: Optional[Callable[[], bool]] = None,
+                 throttle: Optional[UploadThrottle] = None):
         self.provider = provider
         self.provider_name = provider_name
         self._state_file = state_file
         self._on_uploaded = on_uploaded
+        self._is_recording: Callable[[], bool] = is_recording_fn or (lambda: False)
+        self._throttle = throttle
+        self._waiting_for_recording = False
         self._queue: List[Dict[str, Any]] = []
         self._lock = threading.Lock()
         self._work_event = threading.Event()
@@ -881,7 +962,7 @@ class CloudUploadQueue:
             self._work_event.wait()
             self._work_event.clear()
 
-            while not self._stop_event.is_set():
+            while self._wait_for_recording_end():
                 with self._lock:
                     if not self._queue:
                         break
@@ -894,6 +975,23 @@ class CloudUploadQueue:
         loop.close()
         print("[Upload Queue] Worker stopped")
 
+    def _wait_for_recording_end(self) -> bool:
+        """Hold back while a recording is active and work is queued.
+
+        Returns False once a stop was requested.
+        """
+        while not self._stop_event.is_set():
+            with self._lock:
+                has_work = bool(self._queue)
+            if not (has_work and self._is_recording()):
+                break
+            if not self._waiting_for_recording:
+                self._waiting_for_recording = True
+                print("[Upload Queue] Recording in progress — uploads wait until it ends")
+            self._stop_event.wait(RECORDING_WAIT_POLL_SECONDS)
+        self._waiting_for_recording = False
+        return not self._stop_event.is_set()
+
     def _upload_item(self, loop, item: Dict[str, Any]):
         meta = item['metadata']
         print(f"[Upload Queue] Processing: {meta.video_key} (attempt {item['attempts']})")
@@ -902,6 +1000,7 @@ class CloudUploadQueue:
                 self.provider.upload_video(
                     item['file_path'], meta,
                     progress_callback=self._on_progress,
+                    throttle=self._throttle,
                 )
             )
         except Exception as e:
@@ -940,6 +1039,7 @@ class CloudUploadQueue:
             'is_running': self._thread.is_alive() if self._thread else False,
             'queue_size': q_size,
             'active_upload': active,
+            'waiting_for_recording': self._waiting_for_recording,
             'completed_count': len(self.completed),
             'failed_count': len(self.failed),
         }
@@ -1063,7 +1163,8 @@ class GoogleDriveUpload(CloudUploadProvider):
         }
 
     async def upload_video(self, file_path: Path, metadata: VideoMetadata,
-                           progress_callback=None) -> bool:
+                           progress_callback=None,
+                           throttle: Optional[UploadThrottle] = None) -> bool:
         if not self.is_authenticated():
             print("[GDrive] Not authenticated")
             return False
@@ -1088,7 +1189,7 @@ class GoogleDriveUpload(CloudUploadProvider):
                 raise RuntimeError("Failed to obtain resumable upload session URI")
 
             success = self._execute_resumable_upload(
-                file_path, file_size, session_uri, progress, progress_callback)
+                file_path, file_size, session_uri, progress, progress_callback, throttle)
 
             if success:
                 progress.status = 'completed'
@@ -1227,7 +1328,7 @@ class GoogleDriveUpload(CloudUploadProvider):
             return self._committed_bytes(resp)
         return None
 
-    def _put_chunk(self, session_uri: str, chunk: bytes, offset: int,
+    def _put_chunk(self, session_uri: str, chunk: '_FilePart', offset: int,
                    file_size: int, mime: str):
         """PUT one chunk. Returns the response, or None on a network error."""
         chunk_end = offset + len(chunk) - 1
@@ -1237,6 +1338,7 @@ class GoogleDriveUpload(CloudUploadProvider):
                 headers={
                     **self._auth_header(),
                     'Content-Type': mime,
+                    'Content-Length': str(len(chunk)),
                     'Content-Range': f'bytes {offset}-{chunk_end}/{file_size}',
                 },
                 data=chunk,
@@ -1248,7 +1350,8 @@ class GoogleDriveUpload(CloudUploadProvider):
 
     def _execute_resumable_upload(self, file_path: Path, file_size: int,
                                   session_uri: str, progress: UploadProgress,
-                                  progress_callback) -> bool:
+                                  progress_callback,
+                                  throttle: Optional[UploadThrottle]) -> bool:
         """Stream file to Drive in chunks, resuming from Drive's offset after errors."""
         mime = video_mime_type(file_path)
         uploaded = 0
@@ -1257,9 +1360,8 @@ class GoogleDriveUpload(CloudUploadProvider):
         with open(file_path, 'rb') as f:
             while uploaded < file_size:
                 # Drive may store less than we sent; always continue from its offset.
-                f.seek(uploaded)
-                chunk = f.read(self.CHUNK_SIZE)
-                if not chunk:
+                chunk = _FilePart(f, uploaded, min(self.CHUNK_SIZE, file_size - uploaded), throttle)
+                if not len(chunk):
                     break
 
                 resp = self._put_chunk(session_uri, chunk, uploaded, file_size, mime)

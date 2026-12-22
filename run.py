@@ -27,6 +27,7 @@ from flask_socketio import SocketIO, emit
 
 from config_manager import ConfigManager
 from obs_client import OBSClient
+import obs_health
 from state_manager import RecordingState
 from combat_parser.parser import CombatParser
 from log_watcher import LogMonitor
@@ -262,11 +263,46 @@ def reconnect_obs():
     try:
         success = s.obs_client.is_connected or s.obs_client.connect()
         if success:
-            _persist_obs_recording_path(s.obs_client, s.config_manager)
+            _on_obs_connected(s)
             return jsonify({'success': True, 'message': 'Reconnected to OBS'})
         return jsonify({'success': False, 'error': 'Failed to connect to OBS'}), 500
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/obs/health', methods=['GET'])
+def obs_health_check():
+    """Check OBS settings that affect game performance."""
+    s = get_state()
+    if not s.obs_client or not s.obs_client.is_connected:
+        return jsonify({'connected': False})
+    report = _obs_health_report(s)
+    if report is None:
+        return jsonify({'connected': False, 'error': 'Could not read OBS settings'})
+    return jsonify({'connected': True, **report})
+
+
+def _obs_health_report(s: AppState) -> Optional[dict]:
+    """obs_health findings for the connected OBS; None if it can't be read."""
+    info = s.obs_client.get_health_info()
+    if info is None:
+        return None
+    same_disk = None
+    if obs_health.is_local_host(s.config_manager.OBS_HOST):
+        settings = s.obs_client.get_recording_settings() or {}
+        record_dir = settings.get('record_directory')
+        same_disk = obs_health.same_disk(Path(record_dir) if record_dir else None,
+                                         s.config_manager.LOG_DIR)
+    return obs_health.evaluate(info, same_disk)
+
+
+def _on_obs_connected(s: AppState):
+    """After any (re)connect: remember the recording path, report settings issues."""
+    _persist_obs_recording_path(s.obs_client, s.config_manager)
+    report = _obs_health_report(s)
+    for finding in (report or {}).get('findings', []):
+        icon = '⚠️' if finding['severity'] == obs_health.SEVERITY_WARN else 'ℹ️'
+        print(f"{LOG_PREFIXES['OBS']} {icon} {finding['title']}: {finding['detail']}")
+
 
 @app.route('/api/config', methods=['GET'])
 def get_config():
@@ -311,6 +347,7 @@ def get_config():
             'provider': cm.CLOUD_UPLOAD_PROVIDER,
             'auto_upload': cm.CLOUD_AUTO_UPLOAD,
             'delete_after_upload': cm.CLOUD_DELETE_AFTER_UPLOAD,
+            'upload_rate_limit_mbps': cm.UPLOAD_RATE_LIMIT_MBPS,
             **{f'upload_{kind}': cm.is_upload_kind_enabled(kind) for kind in cm.UPLOAD_CONTENT_KINDS},
             'wcr_username': cm.WCR_USERNAME,
             'wcr_password': '[set]' if cm.WCR_PASSWORD else '',
@@ -1315,6 +1352,7 @@ def _cloud_status() -> dict:
         'provider': queue_status.get('provider', ''),
         'queue_size': queue_status.get('queue_size', 0),
         'active_upload': queue_status.get('active_upload'),
+        'waiting_for_recording': queue_status.get('waiting_for_recording', False),
         'completed_count': queue_status.get('completed_count', 0),
         'failed_count': queue_status.get('failed_count', 0),
         'storage': cloud_manager.get_storage_info() or None,
@@ -1373,7 +1411,7 @@ def format_upload_speed(bytes_per_sec: float) -> str:
 def _reconnect_obs(s: AppState):
     if s.obs_client.connect():
         print(f"{LOG_PREFIXES['OBS']} ✅ Auto-reconnected to OBS")
-        _persist_obs_recording_path(s.obs_client, s.config_manager)
+        _on_obs_connected(s)
 
 
 class _ObsReconnector:
@@ -1610,7 +1648,7 @@ def init_recorder(config_path: Path) -> bool:
             print(f"{LOG_PREFIXES['RECORDER']} Recording will not work until OBS is connected")
         else:
             print(f"{LOG_PREFIXES['RECORDER']} Connected to OBS")
-            _persist_obs_recording_path(s.obs_client, s.config_manager)
+            _on_obs_connected(s)
 
         s.state_manager = RecordingState()
 

@@ -172,6 +172,8 @@
                                 :style="'width:' + (uploadProgress || 0) + '%;'"></div>
                         </div>
                     </div>
+                    <p x-show="cloudStatus.waiting_for_recording && !cloudStatus.active_upload" class="mb-2 text-parchment-400">
+                        Uploads wait until the current recording ends.</p>
                     <div class="grid grid-cols-3 gap-2 text-center">
                         <div class="p-1.5 bg-ink-600 rounded-sm">
                             <div class="font-mono text-base text-parchment-900" x-text="cloudStatus.queue_size || 0"></div>
@@ -1468,6 +1470,7 @@
                         return '↑ ' + (this.uploadProgress || 0).toFixed(0) + '%' + queued;
                     }
                     if (c.failed_count) return 'Cloud · ' + c.failed_count + ' failed';
+                    if (c.waiting_for_recording && c.queue_size) return 'Cloud · ' + c.queue_size + ' waiting';
                     return c.queue_size ? 'Cloud · ' + c.queue_size + ' queued' : 'Cloud';
                 },
 

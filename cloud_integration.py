@@ -14,6 +14,7 @@ from cloud_upload import (
     WarcraftRecorderCloud,
     GoogleDriveUpload,
     CloudUploadQueue,
+    UploadThrottle,
     VideoMetadata,
     UploadProgress,
 )
@@ -94,6 +95,8 @@ class CloudUploadManager:
                 provider_name=provider_name,
                 state_file=Path(self.config.config_path).parent / UPLOAD_QUEUE_STATE_FILE,
                 on_uploaded=self._after_upload,
+                is_recording_fn=self._is_recording,
+                throttle=self._make_throttle(),
             )
 
             if self.progress_callback:
@@ -111,6 +114,12 @@ class CloudUploadManager:
 
         return success
     
+    def _make_throttle(self) -> Optional[UploadThrottle]:
+        """Cap reading the setting live, so a changed cap needs no restart."""
+        if not self._is_recording:
+            return None
+        return UploadThrottle(self._is_recording, lambda: self.config.UPLOAD_RATE_LIMIT_MBPS)
+
     def _after_upload(self, file_path: Path):
         """Delete the local recording and its sidecar if the user asked for it."""
         if not self.config.CLOUD_DELETE_AFTER_UPLOAD:
@@ -360,7 +369,7 @@ async def initialize_cloud_upload(
         config:               ConfigManager instance
         get_recording_dir_fn: callable that returns the recording Path (or None).
         is_recording_fn:      callable returning True while a recording is active;
-                              used to pause POV downloads during fights.
+                              holds back uploads and POV downloads during fights.
 
     Returns:
         CloudUploadManager if successful, None otherwise

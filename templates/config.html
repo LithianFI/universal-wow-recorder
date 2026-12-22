@@ -168,7 +168,7 @@
                 <button type="button" class="tab-btn" :class="{ active: activeTab === 'general' }"
                     @click="activeTab = 'general'">General</button>
                 <button type="button" class="tab-btn" :class="{ active: activeTab === 'obs' }"
-                    @click="activeTab = 'obs'">OBS</button>
+                    @click="activeTab = 'obs'; if (!obsHealth) checkObsHealth()">OBS</button>
                 <button type="button" class="tab-btn" :class="{ active: activeTab === 'recording' }"
                     @click="activeTab = 'recording'">Recording</button>
                 <button type="button" class="tab-btn" :class="{ active: activeTab === 'difficulties' }"
@@ -255,6 +255,36 @@
                         ? { background: 'rgba(112,194,89,0.10)', border: '1px solid rgba(112,194,89,0.3)', color: '#8fd06b' }
                         : { background: 'rgba(220,80,80,0.10)', border: '1px solid rgba(220,80,80,0.3)', color: '#e07070' }">
                     <span x-text="obsTestResult"></span>
+                </div>
+
+                <div class="mt-6 pt-5 border-t border-ink-500">
+                    <h3 class="label-cap mb-1">Performance check</h3>
+                    <p class="text-parchment-400 text-xs mb-4">
+                        Looks for OBS settings that make recording cost the game more than it needs to.
+                    </p>
+                    <button type="button" class="btn btn-secondary text-xs" @click="checkObsHealth()"
+                        :disabled="obsHealthBusy"
+                        x-text="obsHealthBusy ? 'Checking…' : 'Check OBS settings'"></button>
+                    <div x-show="obsHealth" x-cloak class="mt-3 text-xs">
+                        <p class="text-red-400" x-show="obsHealth && !obsHealth.connected"
+                            x-text="obsHealth?.error || 'OBS is not connected.'"></p>
+                        <template x-if="obsHealth?.connected">
+                            <div>
+                                <p class="text-parchment-500" x-text="obsHealthSummary()"></p>
+                                <p class="mt-2" style="color:#8fd06b;" x-show="!(obsHealth.findings || []).length">
+                                    ✓ No problems found.</p>
+                                <ul class="mt-2 space-y-2">
+                                    <template x-for="f in (obsHealth.findings || [])" :key="f.title">
+                                        <li>
+                                            <span class="font-medium" :style="{ color: f.severity === 'warn' ? '#e0b050' : '#a89c82' }"
+                                                x-text="(f.severity === 'warn' ? '⚠ ' : 'ℹ ') + f.title"></span>
+                                            <p class="text-parchment-400 mt-0.5" x-text="f.detail"></p>
+                                        </li>
+                                    </template>
+                                </ul>
+                            </div>
+                        </template>
+                    </div>
                 </div>
             </section>
 
@@ -473,6 +503,14 @@
                                 <span class="toggle-thumb"></span>
                             </button>
                         </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="field-label">Upload speed while recording (Mbit/s)</label>
+                                <input type="number" x-model.number="config.cloud_upload.upload_rate_limit_mbps"
+                                    min="0" max="10000" class="input">
+                                <p class="field-help">New uploads wait until a recording ends. An upload already running when a pull starts is capped to this speed so it doesn't cause lag. 0 = no cap.</p>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- WCR creds -->
@@ -616,6 +654,8 @@
                 testingObs: false,
                 obsTestResult: '',
                 obsTestSuccess: false,
+                obsHealth: null,
+                obsHealthBusy: false,
                 testingCloud: false,
                 cloudTestResult: '',
                 cloudTestSuccess: false,
@@ -654,6 +694,7 @@
                         provider: 'warcraft_recorder',
                         auto_upload: true,
                         delete_after_upload: false,
+                        upload_rate_limit_mbps: 0,
                         upload_lfr: true,
                         upload_normal: true,
                         upload_heroic: true,
@@ -711,6 +752,7 @@
                                 provider: data.cloud_upload.provider ?? 'warcraft_recorder',
                                 auto_upload: data.cloud_upload.auto_upload !== false,
                                 delete_after_upload: data.cloud_upload.delete_after_upload === true,
+                                upload_rate_limit_mbps: data.cloud_upload.upload_rate_limit_mbps ?? 0,
                                 upload_lfr: data.cloud_upload.upload_lfr !== false,
                                 upload_normal: data.cloud_upload.upload_normal !== false,
                                 upload_heroic: data.cloud_upload.upload_heroic !== false,
@@ -797,6 +839,7 @@
                         if (res.ok && data.success) {
                             this.obsTestSuccess = true;
                             this.obsTestResult = '✓ Connected — OBS WebSocket is reachable.';
+                            this.checkObsHealth();
                         } else {
                             this.obsTestSuccess = false;
                             this.obsTestResult = '✗ ' + (data.error || 'Failed to connect to OBS.') +
@@ -808,6 +851,26 @@
                     } finally {
                         this.testingObs = false;
                     }
+                },
+
+                async checkObsHealth() {
+                    this.obsHealthBusy = true;
+                    try {
+                        const res = await fetch('/api/obs/health');
+                        this.obsHealth = await res.json();
+                    } catch (e) {
+                        this.obsHealth = { connected: false, error: 'Network error: ' + e.message };
+                    } finally {
+                        this.obsHealthBusy = false;
+                    }
+                },
+
+                obsHealthSummary() {
+                    const d = this.obsHealth?.detected || {};
+                    const encoder = d.encoder
+                        ? d.encoder + (d.encoder_kind !== 'unknown' ? ' (' + d.encoder_kind + ')' : '')
+                        : 'not detected';
+                    return 'Encoder: ' + encoder + ' · ' + (d.resolution || '?') + ' @ ' + (d.fps || '?') + ' fps';
                 },
 
                 async testCloudConnection() {
