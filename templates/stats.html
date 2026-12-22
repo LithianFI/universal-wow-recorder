@@ -3,15 +3,6 @@
 {% block title %}Statistics{% endblock %}
 {% block head %}
     <style>
-        .diff-badge {
-            display: inline-block; font-size: 11px; letter-spacing: 1.5px;
-            padding: 2px 8px; border-radius: 3px; font-weight: 500; border: 1px solid;
-        }
-        .diff-M   { background: rgba(255,128,0,0.14); color: #ff8c1a; border-color: rgba(255,128,0,0.35); }
-        .diff-H   { background: rgba(115,173,255,0.12); color: #73adff; border-color: rgba(115,173,255,0.32); }
-        .diff-N   { background: rgba(135,207,99,0.12); color: #87cf63; border-color: rgba(135,207,99,0.32); }
-        .diff-LFR { background: rgba(168,156,130,0.12); color: #a89c82; border-color: rgba(168,156,130,0.32); }
-        .diff-Mp  { background: rgba(157,157,255,0.12); color: #9d9dff; border-color: rgba(157,157,255,0.32); }
 
         .stat-tile {
             background: #141109;
@@ -178,7 +169,7 @@
                                 <div class="flex-1 min-w-0">
                                     <div class="flex items-center gap-2 flex-wrap">
                                         <span class="font-display text-sm text-parchment-900" x-text="boss.name"></span>
-                                        <span class="diff-badge" :class="'diff-' + boss.difficulty.replace('+','p')"
+                                        <span class="diff-badge" :class="difficultyBadgeClass(boss.difficulty)"
                                             x-text="boss.difficulty"></span>
                                         <span x-show="boss.category === 'Mythic+'" class="text-[11px] text-parchment-300"
                                             x-text="boss.keystoneRange"></span>

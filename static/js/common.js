@@ -26,6 +26,15 @@ function formatMixin() {
     };
 }
 
+// Badge class for a difficulty short code (M, H, N, LFR, M+, or a keystone
+// level such as +12); see common.css.
+const DIFFICULTY_BADGE_CLASS = { M: 'diff-mythic', H: 'diff-heroic', N: 'diff-normal', LFR: 'diff-lfr', 'M+': 'diff-mplus' };
+
+function difficultyBadgeClass(short) {
+    if (typeof short === 'string' && short.startsWith('+')) return 'diff-mplus';
+    return DIFFICULTY_BADGE_CLASS[short] || '';
+}
+
 // Pair with the toasts() macro in templates/_macros.html.
 function toastMixin(defaultDurationMs = 4000) {
     return {

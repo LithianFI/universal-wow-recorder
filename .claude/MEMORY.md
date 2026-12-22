@@ -27,6 +27,8 @@
 - Sidecar writes go through `sidecar_cache.write_sidecar` (atomic, refreshes the cached listing); config saves are atomic + 0600.
 - Read `get_state().cloud_manager` once into a local per function: `restart_cloud_manager` (one lock, waits for the old workers) can replace it at any time.
 - Clip names: `clip_export.is_clip` / `strip_clip_suffix`, never a local regex.
+- Difficulty colours: CSS vars `--diff-*` and `.diff-badge.diff-*` in common.css; pick the class with `difficultyBadgeClass(short)` (common.js), never page-local copies. M+ is purple (#9d9dff) everywhere.
+- Text colours must pass 4.5:1 on ink-900 and the card colour; `parchment-300` (#857c69) is the faintest allowed for text.
 - Pages extend `templates/base.html` (head, fonts, Alpine) and use `_macros.html` (nav, toasts). Shared CSS is plain `static/css/common.css` (page `<style>` overrides it); shared JS mixins (formatMixin, toastMixin, videoPlayerMixin) are in `static/js/common.js`, spread into the page's Alpine data.
 - Alpine x-text runs even when its element is hidden by x-show: guard optional data (`?.`, `|| 0`).
 - Frontend assets vendored (static/vendor). Tailwind v4: config lives in styles/tailwind.css (@theme, @source "../templates"); no tailwind.config.js. After adding classes to templates run `npm run build:css` and commit static/css/tailwind.css.

@@ -3,12 +3,33 @@
 
 [x-cloak] { display: none !important; }
 
+/* Difficulty colours, one set for every page (badges, Config tiles). */
+:root {
+    --diff-mythic: #ff8c1a;
+    --diff-heroic: #73adff;
+    --diff-normal: #87cf63;
+    --diff-lfr: #a89c82;
+    --diff-mplus: #9d9dff;
+}
+
 html, body { height: 100%; overflow: hidden; }
 body {
     background: #0a0806;
     color: #c8bfa8;
     font-family: 'Raleway', sans-serif;
     font-size: 14px;
+    /* Raleway's default digits are old-style (uneven heights); line them up. */
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+:focus-visible { outline: 2px solid #c9a961; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }
 
 .seam { border-color: #1c1710; }
@@ -62,3 +83,20 @@ body {
     to   { opacity: 1; transform: translateY(0); }
 }
 .toast-enter { animation: toast-in 0.2s ease forwards; }
+
+/* Difficulty badges (recordings, stats). Class from difficultyBadgeClass(). */
+.diff-badge {
+    display: inline-block; font-size: 11px; letter-spacing: 1.2px;
+    padding: 1px 6px; border-radius: 2px; font-weight: 600;
+    border: 1px solid; font-family: 'Raleway', sans-serif;
+}
+.diff-mythic { color: var(--diff-mythic); }
+.diff-heroic { color: var(--diff-heroic); }
+.diff-normal { color: var(--diff-normal); }
+.diff-lfr    { color: var(--diff-lfr); }
+.diff-mplus  { color: var(--diff-mplus); }
+.diff-badge.diff-mythic, .diff-badge.diff-heroic, .diff-badge.diff-normal,
+.diff-badge.diff-lfr, .diff-badge.diff-mplus {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    border-color: color-mix(in srgb, currentColor 32%, transparent);
+}
